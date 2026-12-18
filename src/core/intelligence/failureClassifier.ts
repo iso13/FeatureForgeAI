@@ -67,21 +67,20 @@ export async function classifyFailure(
 
   // ── Heuristic classification ─────────────────────────────────────────────
 
-  // UI layer signals
+  // UI layer signals — tightened to avoid matching playwright in stack trace paths
   const uiSignals = [
-    'locator',
+    'locator(',
+    'locator failed',
     'selector',
-    'element',
-    'visible',
-    'click',
-    'page.',
-    'playwright',
-    'timeout waiting',
-    'strict mode violation',
     'element not found',
-    'toBeVisible',
-    'toHaveText',
-    'getAttribute',
+    'element is not visible',
+    'strict mode violation',
+    'timeout waiting for',
+    'toBeVisible()',
+    'toHaveText(',
+    'getAttribute(',
+    'waiting for element',
+    'no element found',
   ];
 
   // API contract signals
@@ -115,6 +114,8 @@ export async function classifyFailure(
     'wrong amount',
     'invalid state',
     'expect(',
+    'Expected:',
+    'Received:',
   ];
 
   // Data layer signals
@@ -238,13 +239,33 @@ Respond with JSON only:
       confidence = 0.3;
     }
   } else {
-    // Single clear layer — high confidence
-    rootCause =
-      failureLayers.length === 1 ? failureLayers[0] : 'FULL_STACK';
-    confidence = failureLayers.length === 1 ? 0.85 : 0.6;
+    if (failureLayers.length === 1) {
+      // Single clear layer — high confidence
+      rootCause = failureLayers[0]!;
+      confidence = 0.85;
+    } else {
+      // Multiple layers fired — apply tiebreaker rules before defaulting to FULL_STACK
+      const hasUI = failureLayers.includes('UI');
+      const hasAPI = failureLayers.includes('API_CONTRACT');
+      const hasLogic = failureLayers.includes('BUSINESS_LOGIC');
+      const hasData = failureLayers.includes('DATA_LAYER');
 
-    if (failureLayers.length > 1) {
-      failureLayers.push('FULL_STACK');
+      if (hasLogic && !hasUI && !hasAPI && !hasData) {
+        // Only business logic fired alongside noise — resolve to BUSINESS_LOGIC
+        rootCause = 'BUSINESS_LOGIC';
+        confidence = 0.88;
+      } else if (hasUI && !hasAPI && !hasLogic && !hasData) {
+        rootCause = 'UI';
+        confidence = 0.85;
+      } else if (hasData && !hasUI && !hasAPI) {
+        rootCause = 'DATA_LAYER';
+        confidence = 0.82;
+      } else {
+        // Genuinely multiple layers
+        rootCause = 'FULL_STACK';
+        confidence = 0.6;
+        failureLayers.push('FULL_STACK');
+      }
     }
   }
 

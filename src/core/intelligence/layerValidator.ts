@@ -250,14 +250,31 @@ export async function validateBusinessLogicLayer(
       );
 
       const hasAssertionFailure =
-        errorMessage.toLowerCase().includes('expect') ||
-        errorMessage.toLowerCase().includes('assertion') ||
-        errorMessage.toLowerCase().includes('tobе') ||
-        errorMessage.toLowerCase().includes('toequal') ||
-        errorMessage.toLowerCase().includes('received') ||
-        errorMessage.toLowerCase().includes('expected');
+  errorMessage.toLowerCase().includes('expect') ||
+  errorMessage.toLowerCase().includes('assertion') ||
+  errorMessage.toLowerCase().includes('tobe') ||
+  errorMessage.toLowerCase().includes('toequal') ||
+  errorMessage.toLowerCase().includes('received') ||
+  errorMessage.toLowerCase().includes('expected') ||
+  /expected:.*\n.*received:/i.test(errorMessage);
 
-      if (hasAssertionFailure && successfulResponses.length > 0) {
+// Pure assertion failure — no API context needed
+const isPureAssertionFailure =
+  hasAssertionFailure && successfulResponses.length === 0 &&
+  networkRequests.length === 0;
+
+if (isPureAssertionFailure) {
+  span.setAttribute('logic.pureAssertionFailure', true);
+  return {
+    layer: 'BUSINESS_LOGIC' as FailureLayer,
+    passed: false,
+    actual: errorMessage,
+    expected: `Step "${stepText}" business rule to be satisfied`,
+    evidence: `Pure assertion failure detected — expected value did not match actual value. No API or UI context available, suggesting a business logic or calculation error.`,
+  };
+}
+
+if (hasAssertionFailure && successfulResponses.length > 0) {
         // API succeeded but assertion failed — business logic issue
         const responseSnapshot = JSON.stringify(
           successfulResponses.map((r) => ({
